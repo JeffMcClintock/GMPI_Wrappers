@@ -1,4 +1,4 @@
-// vst3_class_ids_test - the VST3 class IDs the wrapper's factory reports.
+// vst3_class_ids_test - the VST3 class IDs and sub-categories the wrapper's factory reports.
 //
 // Checks that an ID given in plugin.gmpi.xml (vst3ProcessorId/vst3ControllerId)
 // becomes exactly the cid FUID::fromRegistryString gives - what se_vst3 does with
@@ -132,6 +132,21 @@ int main()
 		check(!isRegistryString("{5A3D1F07-9C2B-4E61-8F04-2B7C9D11E3AZ}"), "non-hex digit rejected");
 		check(!isRegistryString("{5A3D1F079-C2B-4E61-8F04-2B7C9D11E3A6}"), "misplaced dash rejected");
 		check(!isRegistryString("{5A3D1F07-9C2B-4E61-8F04-2B7C9D11E3A}"), "short string rejected");
+	}
+
+	// Instrument or effect: the exporter's category wins over the MIDI-input guess.
+	{
+		const char* midiIn = R"XML(<Audio><Pin datatype="midi"/><Pin datatype="float" rate="audio" direction="out"/></Audio></Plugin>)XML";
+		const char* noMidi = R"XML(<Audio><Pin datatype="float" rate="audio" direction="out"/></Audio></Plugin>)XML";
+		const auto sub = [](std::string head, const char* pins)
+		{
+			return wrapper::vst3SubCategories(parseOne((head + pins).c_str()));
+		};
+
+		check(sub(R"XML(<Plugin id="A" name="A" category="Fx">)XML", midiIn) == "Fx", "an Fx with a MIDI input is an effect");
+		check(sub(R"XML(<Plugin id="A" name="A" category="Instrument">)XML", noMidi) == "Instrument|Synth", "an Instrument with no MIDI input is an instrument");
+		check(sub(R"XML(<Plugin id="A" name="A" category="TiDE">)XML", midiIn) == "Instrument|Synth", "another category with a MIDI input is guessed an instrument");
+		check(sub(R"XML(<Plugin id="A" name="A">)XML", noMidi) == "Fx", "no category and no MIDI input is guessed an effect");
 	}
 
 	std::printf("%s (%d failure%s)\n", failures ? "FAILED" : "ALL PASSED", failures, failures == 1 ? "" : "s");

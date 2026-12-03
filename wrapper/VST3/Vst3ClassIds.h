@@ -111,4 +111,19 @@ inline void canonicalBytes(const Steinberg::FUID& id, unsigned char out[16])
 	for (int i = 0; i < 16; ++i)
 		out[i] = static_cast<unsigned char>(words[i / 4] >> (8 * (3 - i % 4)));
 }
+
+// "Instrument|Synth" or "Fx". The exporter's category decides; any other is a module-browser folder ("TiDE"), so guess from the MIDI input.
+inline std::string vst3SubCategories(const gmpi::hosting::pluginInfo& plugin)
+{
+	bool isInstrument = 0 < countPins(plugin, gmpi::PinDirection::In, gmpi::PinDatatype::Midi);
+
+#ifdef GMPI_HOSTING_PLUGININFO_HAS_CLAP_FIELDS
+	if (plugin.category == "Instrument")
+		isInstrument = true;
+	else if (plugin.category == "Fx")
+		isInstrument = false;
+#endif
+
+	return isInstrument ? "Instrument|Synth" : "Fx";
+}
 } // namespace wrapper

@@ -87,15 +87,6 @@ using namespace Steinberg::Vst;
 bool InitModule() { return true; }
 bool DeinitModule() { return true; }
 
-std::string calcSubCategories(gmpi::hosting::pluginInfo const& plugin)
-{
-	if (countPins(plugin, gmpi::PinDirection::In, gmpi::PinDatatype::Midi) > 0)
-	{
-		return "Instrument|Synth";
-	}
-	return "Fx";
-}
-
 // The plugin's own version, as declared by the `version` attribute of <Plugin>
 // in its metadata XML and read by the SDK's parser. What the DAW is told, and
 // the authoritative answer.
@@ -262,7 +253,7 @@ tresult MyVstPluginFactory::getClassInfo2 (int32 index, PClassInfo2* info)
 	strncpy8 (info->vendor, plugin->vendorName.c_str(), PClassInfo2::kVendorSize );
 	strncpy8 (info->version, version.c_str(), PClassInfo2::kVersionSize );
 
-	const auto subCategories = calcSubCategories(*plugin);
+	const auto subCategories = wrapper::vst3SubCategories(*plugin);
 
 	switch(classIndex)
 	{
@@ -305,7 +296,7 @@ tresult MyVstPluginFactory::getClassInfoUnicode (int32 index, PClassInfoW* info)
 	const auto version = pluginVersion(*plugin);
 
 	const auto ids = wrapper::vst3ClassIds(*plugin);
-	const auto subCategories = calcSubCategories(*plugin);
+	const auto subCategories = wrapper::vst3SubCategories(*plugin);
 
 	switch(classIndex)
 	{
