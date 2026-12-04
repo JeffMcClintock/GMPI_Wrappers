@@ -25,6 +25,32 @@ namespace wrapper
 {
 
 //-----------------------------------------------------------------------------
+namespace
+{
+// The arrangement for one bus of n channels, or empty where none is usual.
+SpeakerArrangement numChannelsToSpeaker(int n)
+{
+	switch (n)
+	{
+	case 1:  return SpeakerArr::kMono;
+	case 2:  return SpeakerArr::kStereo;
+	case 4:  return SpeakerArr::k40Music;
+	case 5:  return SpeakerArr::k50;
+	case 6:  return SpeakerArr::k51;
+	case 7:  return SpeakerArr::k70Music;
+	case 8:  return SpeakerArr::k71Music;
+	case 9:  return SpeakerArr::k90Cine;
+	case 10: return SpeakerArr::k91Cine;
+	case 36: return 0x000FFFFFFFFF; // kAmbi5thOrderACN
+	case 49: return 0x0001FFFFFFFFFFFF; // kAmbi6thOrderACN
+	case 64: return 0xFFFFFFFFFFFFFFFF; // kAmbi7thOrderACN
+	default:
+		// 3, and 11 to 25: that many Ambisonics channels.
+		return n > 0 && n < 26 ? ((static_cast<SpeakerArrangement>(1) << n) - 1) << 20 : SpeakerArr::kEmpty;
+	}
+}
+} // namespace
+
 Processor_VST3::Processor_VST3 (gmpi::hosting::pluginInfo& pinfo)
 : active_(false)
 , info(pinfo)
@@ -256,7 +282,7 @@ tresult PLUGIN_API Processor_VST3::initialize (FUnknown* context)
 	if (result != kResultTrue)
 		return result;
 
-	outputsAsStereoPairs = true; // TODO .factory->GetOutputsAsStereoPairs();
+	outputsAsStereoPairs = info.outputsAsStereoPairs;
 
 	//const auto& info = BundleInfo::instance()->getPluginInfo();
 	//supportedChannels = info.support16MidiChannels ? 16 : 1;
@@ -278,6 +304,12 @@ tresult PLUGIN_API Processor_VST3::initialize (FUnknown* context)
 				numInputs -= 2;
 				pinIndex += 2;
 			}
+		}
+		else if (const auto arrangement = numChannelsToSpeaker(numInputs); arrangement)
+		{
+			const auto name = ToUtf16(getPinName(info, gmpi::PinDirection::In, pinIndex));
+			addAudioInput((const TChar*) name.c_str(), arrangement);
+			numInputs = 0;
 		}
 
 		while (numInputs > 0)
@@ -302,6 +334,12 @@ tresult PLUGIN_API Processor_VST3::initialize (FUnknown* context)
 				numOutputs -= 2;
 				pinIndex += 2;
 			}
+		}
+		else if (const auto arrangement = numChannelsToSpeaker(numOutputs); arrangement)
+		{
+			const auto name = ToUtf16(getPinName(info, gmpi::PinDirection::Out, pinIndex));
+			addAudioOutput((const TChar*) name.c_str(), arrangement);
+			numOutputs = 0;
 		}
 		while (numOutputs > 0)
 		{

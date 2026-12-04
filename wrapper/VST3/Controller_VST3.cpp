@@ -1,4 +1,8 @@
 #include <algorithm>
+#include <cctype>
+#include <string>
+#include <utility>
+#include <vector>
 #include "base/source/fstring.h"
 #include "base/source/updatehandler.h"
 #include "pluginterfaces/base/ibstream.h"
@@ -650,8 +654,40 @@ bool Controller_VST3::onTimer()
 
 namespace
 {
-// The note expressions offered to the host; Processor_VST3 handles each one. getPhysicalUIMapping routes MPE gestures to them.
-constexpr NoteExpressionTypeID noteExpressionTypes[] = { kTuningTypeID, kExpressionTypeID, kBrightnessTypeID };
+// The note expressions offered to the host: the plug-in's own list, else Tuning, Expression and Brightness.
+// Processor_VST3 handles each one. getPhysicalUIMapping routes MPE gestures to those offered.
+std::vector<NoteExpressionTypeID> noteExpressionTypesOf(const gmpi::hosting::pluginInfo* info)
+{
+	static const std::pair<const char*, NoteExpressionTypeID> known[] = {
+		{"volume", kVolumeTypeID}, {"pan", kPanTypeID}, {"tuning", kTuningTypeID}, {"expression", kExpressionTypeID}, {"brightness", kBrightnessTypeID} };
+
+	std::vector<NoteExpressionTypeID> types;
+	if (info)
+	{
+		std::string name;
+		for (const char c : info->noteExpressions + ',')
+		{
+			if (c != ',')
+			{
+				if (c != ' ')
+					name += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+				continue;
+			}
+
+			for (const auto& k : known)
+			{
+				if (name == k.first)
+					types.push_back(k.second);
+			}
+			name.clear();
+		}
+	}
+
+	if (types.empty())
+		types = { kTuningTypeID, kExpressionTypeID, kBrightnessTypeID };
+
+	return types;
+}
 }
 
 int32 Controller_VST3::getNoteExpressionCount(int32 busIndex, int16 channel)
@@ -660,13 +696,14 @@ int32 Controller_VST3::getNoteExpressionCount(int32 busIndex, int16 channel)
     if (busIndex != 0 || channel != 0)
         return 0;
 
-	return static_cast<int32>(std::size(noteExpressionTypes));
+	return static_cast<int32>(noteExpressionTypesOf(gmpiController.info).size());
 }
 
 tresult Controller_VST3::getNoteExpressionInfo (int32 busIndex, int16 channel, int32 noteExpressionIndex, NoteExpressionTypeInfo& info)
 {
     // we accept only the first bus and 1 channel
-    if (busIndex != 0 || channel != 0 || noteExpressionIndex < 0 || noteExpressionIndex >= static_cast<int32>(std::size(noteExpressionTypes)))
+	const auto noteExpressionTypes = noteExpressionTypesOf(gmpiController.info);
+    if (busIndex != 0 || channel != 0 || noteExpressionIndex < 0 || noteExpressionIndex >= static_cast<int32>(noteExpressionTypes.size()))
         return kResultFalse;
 
 	memset (&info, 0, sizeof (NoteExpressionTypeInfo));
@@ -720,11 +757,11 @@ tresult Controller_VST3::getNoteExpressionInfo (int32 busIndex, int16 channel, i
 		// Set it to +- 24 for Roli MPE Controller
 
 		// for Tuning the convert functions are : plain = 240 * (norm - 0.5); norm = plain / 240 + 0.5;
-		// we want to support only +/- one octave
-		constexpr double kNormTuningOneOctave = 12.0 / 240.0;
+		// one octave each way, unless the plug-in asks for another range.
+		const double normTuningRange = (gmpiController.info ? gmpiController.info->noteTuningRange : 12.0) / 240.0;
 
-		info.valueDesc.minimum = 0.5 - kNormTuningOneOctave;
-		info.valueDesc.maximum = 0.5 + kNormTuningOneOctave;
+		info.valueDesc.minimum = 0.5 - normTuningRange;
+		info.valueDesc.maximum = 0.5 + normTuningRange;
 //		info.valueDesc.defaultValue = 0.5; // middle of [0, 1] => no detune (240 * (0.5 - 0.5) = 0)
 	}
 	break;
@@ -843,6 +880,8 @@ tresult PLUGIN_API Controller_VST3::getPhysicalUIMapping(int32 busIndex, int16 c
 {
 	if (busIndex == 0 && channel == 0)
 	{
+		const auto offered = noteExpressionTypesOf(gmpiController.info);
+
 		for (uint32 i = 0; i < list.count; ++i)
 		{
 			NoteExpressionTypeID type = kInvalidTypeID;
@@ -850,21 +889,22 @@ tresult PLUGIN_API Controller_VST3::getPhysicalUIMapping(int32 busIndex, int16 c
 			switch (list.map[i].physicalUITypeID)
 			{
 			case kPUIXMovement:
-				list.map[i].noteExpressionTypeID = kTuningTypeID;
+				type = kTuningTypeID;
 				break;
 
 			case kPUIYMovement:
-				list.map[i].noteExpressionTypeID = kBrightnessTypeID;
+				type = kBrightnessTypeID;
 				break;
 
 			case kPUIPressure:
-				list.map[i].noteExpressionTypeID = kExpressionTypeID;
+				type = kExpressionTypeID;
 				break;
 
 			default:
-				list.map[i].noteExpressionTypeID = kInvalidTypeID;
 				break;
 			}
+
+			list.map[i].noteExpressionTypeID = std::find(offered.begin(), offered.end(), type) != offered.end() ? type : kInvalidTypeID;
 		}
 		return kResultTrue;
 	}
