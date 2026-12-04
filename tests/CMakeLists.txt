@@ -77,6 +77,19 @@ if(VST3_SDK)
     endif()
 endif()
 
+# vst3_describe_probe - everything a host sees of a VST3 plug-in (classes, buses,
+# parameters, state, rendered audio) as text to diff between two builds of it.
+if(VST3_SDK)
+    add_executable(vst3_describe_probe vst3_describe_probe.cpp)
+    target_include_directories(vst3_describe_probe PRIVATE ${VST3_SDK})
+    if(WIN32)
+        target_compile_definitions(vst3_describe_probe PRIVATE NOMINMAX)
+        target_link_libraries(vst3_describe_probe PRIVATE ole32 user32)
+    else()
+        target_link_libraries(vst3_describe_probe PRIVATE ${CMAKE_DL_LIBS})
+    endif()
+endif()
+
 # controller_gesture_test - what the controller holder tells a wrapper when a GUI
 # edits parameters: one host gesture per Grab, and private parameters routed to
 # the processor and marked as a state change rather than performEdit'd with tag
