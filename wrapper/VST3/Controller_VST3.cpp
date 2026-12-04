@@ -395,6 +395,7 @@ tresult PLUGIN_API Controller_VST3::setComponentState (IBStream* state)
 	try
 	{
 		StateTransferScope transfer(hostStateTransfer_);
+		chunk = gmpi::hosting::factory::getInstance().importState(gmpiController.info->id.c_str(), chunk);
 		gmpiController.setPresetXmlFromDaw(chunk);
 
 		// Hand the restored parameters to the plug-in's own <Controller/>.
@@ -609,7 +610,7 @@ tresult Controller_VST3::getParameterInfo(int32 paramIndex, ParameterInfo& retur
 	}
 
 	// Support for VSTs special bypass parameter.
-	if (p.info->hostConnect == gmpi::hosting::HostControls::ProcessBypass)
+	if (p.info->hostConnect == gmpi::hosting::HostControls::ProcessBypass || p.info->is_bypass)
 	{
 		returnInfo.flags |= Steinberg::Vst::ParameterInfo::kIsBypass;
 	}

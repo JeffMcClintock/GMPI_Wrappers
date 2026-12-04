@@ -8,6 +8,7 @@
 #include <algorithm>
 #include "wrapper/common/unicode_conversion.h"
 #include "GmpiMidi.h"
+#include "Hosting/gmpi_factory.h"
 
 using namespace wrapper::JmUnicodeConversions;
 
@@ -1041,6 +1042,8 @@ tresult Processor_VST3::setState (IBStream* state)
 	// restore failed, which is the honest answer.
 	try
 	{
+		chunk = gmpi::hosting::factory::getInstance().importState(info.id.c_str(), chunk);
+
 		if (!active_)
 		{
 			plugin.setPresetUnsafe(chunk); // nothing is processing: write the store, and the next activation seeds the DSP's pins from it

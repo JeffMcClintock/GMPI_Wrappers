@@ -171,6 +171,9 @@ bool Processor_CLAP::paramsInfo(uint32_t paramIndex, clap_param_info *clap_info)
     clap_info->max_value     = param_info.maximum;
     clap_info->default_value = atof(param_info.default_value_s.c_str());
 
+    if (param_info.is_bypass)
+        clap_info->flags |= CLAP_PARAM_IS_BYPASS;
+
     if ((param_info.datatype == gmpi::PinDatatype::Int32 || param_info.datatype == gmpi::PinDatatype::Int64) && !param_info.enum_entries.empty())
     {
         clap_info->flags |= CLAP_PARAM_IS_STEPPED;
@@ -1130,6 +1133,7 @@ bool Processor_CLAP::stateLoad(const clap_istream *stream) noexcept
         // leaves every store untouched, which is what setPresetXmlFromDaw's
         // false return means.
         TransferScope transfer(hostStateTransfer_);
+        dat = gmpi::hosting::factory::getInstance().importState(info.id.c_str(), dat);
         controller.gmpiController.setPresetXmlFromDaw(dat);
         controller.gmpiController.notifyControllerOfPreset(pluginController.get());
 
