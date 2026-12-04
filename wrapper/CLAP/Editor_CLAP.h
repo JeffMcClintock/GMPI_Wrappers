@@ -2,8 +2,9 @@
 
 //#include "clap/helpers/plugin.hh"
 #include "NativeUi.h"
+#include <functional>
 #ifdef _WIN32
-#include "backends/DrawingFrameWin.h"
+#include "EditorFrameWin.h"
 #endif
 #if defined(__linux__)
 // BACKLOG S43(ii). __linux__ rather than this file's IS_LINUX, which is defined
@@ -17,7 +18,10 @@ namespace gmpi { namespace hosting
 struct Editor_CLAP
 {
 #if _WIN32
-	gmpi::hosting::DrawingFrame drawingframe;
+	gmpi::hosting::EditorFrame drawingframe;
+	bool hasParent{}; // Dpi is the parent window's, not a guess
+	bool isOpen{};
+	void clientWantsResize();
 #endif
     
 #if __APPLE__
@@ -38,13 +42,16 @@ struct Editor_CLAP
     bool hasTimer{};
     uint32_t timerId{};
     int registeredFd{ -1 };
+#endif
 
     // Did the host choose the embed size, or must we use our own measured
     // preference? A CLAP host that accepts get_size()'s answer never calls
     // set_size, and width/height then stay at their {100} defaults -- which
     // is what embedded a 100x100 editor into a 1100x600 window.
     bool sizeSetByHost{};
-#endif
+
+	// Asks the host for another size, in pixels. True if it agreed. Set by the plug-in.
+	std::function<bool(uint32_t, uint32_t)> requestResize;
     
 	gmpi::shared_ptr<gmpi::api::IEditor> pluginParameters_GMPI;
 	gmpi::shared_ptr<gmpi::api::IDrawingClient> pluginGraphics_GMPI;

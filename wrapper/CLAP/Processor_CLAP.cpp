@@ -593,7 +593,17 @@ clap_process_status Processor_CLAP::process(const clap_process *process) noexcep
         }
 
         plugin.setHostControlFromDaw(HostControls::TimeTransportPlaying, (transport->flags & CLAP_TRANSPORT_IS_PLAYING) != 0 ? 1.0 : 0.0);
+
+        const bool hasBeats = (transport->flags & CLAP_TRANSPORT_HAS_BEATS_TIMELINE) != 0;
+        if (hasBeats)
+        {
+            plugin.setHostControlFromDaw(HostControls::TimeCycleStart, 1.0 * transport->loop_start_beats / CLAP_BEATTIME_FACTOR);
+            plugin.setHostControlFromDaw(HostControls::TimeCycleEnd, 1.0 * transport->loop_end_beats / CLAP_BEATTIME_FACTOR);
+        }
+        plugin.setHostControlFromDaw(HostControls::TimeCycleActive, hasBeats && (transport->flags & CLAP_TRANSPORT_IS_LOOP_ACTIVE) != 0 ? 1.0 : 0.0);
     }
+
+    plugin.setHostControlFromDaw(gmpi::hosting::HostControls::ProcessClearTails, clearTailsCount_);
 
     /*
      * Stage 2: Create the AUDIO output and process events

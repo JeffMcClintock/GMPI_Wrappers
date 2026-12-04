@@ -228,6 +228,10 @@ public:
 #endif
     }
 
+    // Audio thread. The plug-in hears of it in the next process(), as the Process/ClearTails host control.
+    void reset() noexcept override { ++clearTailsCount_; }
+    int32_t clearTailsCount_ = 0;
+
 protected:
 #if 1 //HAS_GUI
     /*

@@ -2,7 +2,7 @@
 
 #include "pluginterfaces/gui/iplugview.h"
 #include "base/source/fobject.h"
-#include "backends/DrawingFrameWin.h"
+#include "EditorFrameWin.h"
 #include "GmpiSdkCommon.h"
 #include "GmpiApiEditor.h"
 #include "VST3EditorBase.h"
@@ -38,16 +38,9 @@ public:
 };
 #endif
 
-// The drawing frame, passing on its client's wish for another size.
-struct EditorFrame : gmpi::hosting::DrawingFrame
-{
-	std::function<void()> onInvalidateMeasure;
-	void invalidateMeasure() override { if (onInvalidateMeasure) onInvalidateMeasure(); }
-};
-
 class SEVSTGUIEditorWin : public VST3EditorBase
 {
-	EditorFrame drawingframe;
+	gmpi::hosting::EditorFrame drawingframe;
 	float Dpi{ 1.0f };
 	Steinberg::IPlugFrame* plugFrame{};
 	bool isOpen{};

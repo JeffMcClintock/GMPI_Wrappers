@@ -19,6 +19,10 @@
  *   --note-on <N>         the block the test note starts in (default 2). It ends half way through the run.
  *   --reactivate <N>[=hz] before block N, deactivate and activate again (at a new rate if given),
  *                         as a host does when its audio settings change.
+ *   --stop-processing <N> before block N, stop and start processing, as a host does when its
+ *                         transport stops. The plug-in is expected to drop its tails.
+ *   --cycle <a>=<b>       the host loops from quarter note a to b: the position wraps there.
+ *   --start-beat <b>      the quarter note the run starts at (default 0): a long way into a song.
  *   --pause <N>=<ms>      before block N, pump messages this long with no audio running, so the
  *                         controller's timers can act.
  *   --editor              (Windows) open the editor in a window that is never shown, and report its
@@ -525,6 +529,8 @@ int main(int argc, char** argv)
     int noteOnBlock = 2;
     double reactivateRate = 0.0;
     int pauseBlock = -1, pauseMs = 0;
+    int stopProcessingBlock = -1;
+    double cycleStart = 0.0, cycleEnd = 0.0, startBeat = 0.0;
     bool openEditor = false;
     int setParamsBlock = 0;
 
@@ -550,6 +556,16 @@ int main(int argc, char** argv)
             reactivateBlock = atoi(arg);
             if (const char* eq = strchr(arg, '=')) reactivateRate = atof(eq + 1);
         }
+        else if (!strcmp(argv[i], "--stop-processing") && i + 1 < argc) stopProcessingBlock = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--cycle") && i + 1 < argc)
+        {
+            const char* arg = argv[++i];
+            const char* eq = strchr(arg, '=');
+            if (!eq) { fprintf(stderr, "--cycle wants start=end\n"); return 2; }
+            cycleStart = atof(arg);
+            cycleEnd = atof(eq + 1);
+        }
+        else if (!strcmp(argv[i], "--start-beat") && i + 1 < argc) startBeat = atof(argv[++i]);
         else if (!strcmp(argv[i], "--pause") && i + 1 < argc)
         {
             const char* arg = argv[++i];
@@ -568,7 +584,7 @@ int main(int argc, char** argv)
     }
     if (!bundle)
     {
-        fprintf(stderr, "usage: vst3_describe_probe <bundle.vst3|module> [--load-state f] [--save-state f] [--set-params[=N]] [--param id=v] [--sample-rate hz] [--note-on N] [--reactivate N[=hz]] [--pause N=ms] [--editor] [--blocks N] [--render f.f32] [--settle-ms n] [--all-params]\n"
+        fprintf(stderr, "usage: vst3_describe_probe <bundle.vst3|module> [--load-state f] [--save-state f] [--set-params[=N]] [--param id=v] [--sample-rate hz] [--note-on N] [--reactivate N[=hz]] [--stop-processing N] [--cycle a=b] [--start-beat b] [--pause N=ms] [--editor] [--blocks N] [--render f.f32] [--settle-ms n] [--all-params]\n"
                         "       vst3_describe_probe --null a.f32 b.f32\n");
         return 2;
     }
@@ -906,6 +922,12 @@ int main(int argc, char** argv)
                 processor->setProcessing(true);
             }
 
+            if (b == stopProcessingBlock)
+            {
+                processor->setProcessing(false);
+                processor->setProcessing(true);
+            }
+
             ParameterChanges changes;
             for (const auto& [id, v] : handler.pending) changes.add(id, v); // as a host passes on performEdit
             handler.pending.clear();
@@ -958,7 +980,16 @@ int main(int argc, char** argv)
             ctx.tempo = 120.0;
             ctx.timeSigNumerator = 4;
             ctx.timeSigDenominator = 4;
-            ctx.projectTimeMusic = (double)ctx.projectTimeSamples / sampleRate * 2.0;
+            ctx.projectTimeMusic = startBeat + (double)ctx.projectTimeSamples / sampleRate * 2.0;
+            ctx.projectTimeSamples += (TSamples)(startBeat * sampleRate / 2.0);
+            if (cycleEnd > cycleStart)
+            {
+                ctx.state |= ProcessContext::kCycleValid | ProcessContext::kCycleActive;
+                ctx.cycleStartMusic = cycleStart;
+                ctx.cycleEndMusic = cycleEnd;
+                if (ctx.projectTimeMusic >= cycleEnd)
+                    ctx.projectTimeMusic = cycleStart + fmod(ctx.projectTimeMusic - cycleStart, cycleEnd - cycleStart);
+            }
             ctx.barPositionMusic = floor(ctx.projectTimeMusic / 4.0) * 4.0;
 
             ProcessData data{};

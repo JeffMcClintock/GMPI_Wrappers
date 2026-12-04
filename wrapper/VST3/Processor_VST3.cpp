@@ -455,6 +455,15 @@ tresult PLUGIN_API Processor_VST3::setActive (TBool state)
 	return AudioEffect::setActive (state);
 }
 
+// The host stopped: what sounds on from here (echoes, reverb) is not wanted when it starts again.
+tresult PLUGIN_API Processor_VST3::setProcessing (TBool state)
+{
+	if (!state)
+		++clearTailsCount_;
+
+	return kResultOk;
+}
+
 #if 0
 // VST3 just uses successive incrementing id for notes, this maps those values to a key.
 // by default we use the natural key for that pitch, else we find a spare key.
@@ -929,7 +938,17 @@ tresult PLUGIN_API Processor_VST3::process (ProcessData& data)
 			plugin.setHostControlFromDaw(HostControls::TimeBarStart, vst3Time.barPositionMusic);
 
 		plugin.setHostControlFromDaw(HostControls::TimeTransportPlaying, (vst3Time.state & ProcessContext::kPlaying) != 0 ? 1.0 : 0.0);
+
+		if ((vst3Time.state & ProcessContext::kCycleValid) != 0)
+		{
+			plugin.setHostControlFromDaw(HostControls::TimeCycleStart, vst3Time.cycleStartMusic);
+			plugin.setHostControlFromDaw(HostControls::TimeCycleEnd, vst3Time.cycleEndMusic);
+		}
+		const auto cycling = ProcessContext::kCycleValid | ProcessContext::kCycleActive;
+		plugin.setHostControlFromDaw(HostControls::TimeCycleActive, (vst3Time.state & cycling) == cycling ? 1.0 : 0.0);
 	}
+
+	plugin.setHostControlFromDaw(gmpi::hosting::HostControls::ProcessClearTails, clearTailsCount_.load(std::memory_order_relaxed));
 
 	// 2 = offline, as SynthEdit's HC_PROCESS_RENDERMODE; sent only on a change, and only a plug-in with a Process/Rendermode pin sees it.
 	plugin.setHostControlFromDaw(gmpi::hosting::HostControls::ProcessRendermode, data.processMode == kOffline ? 2.0 : 0.0);

@@ -182,6 +182,12 @@ bool Processor_CLAP::guiCreate(const char* api, bool isFloating) noexcept
     }
 
     editor = new Editor_CLAP(&controller.gmpiController); // toUiQ, fromUiQ, dataCopyForUI, [this]() { editorParamsFlush(); });
+    editor->requestResize = [this](uint32_t width, uint32_t height)
+        {
+            const auto* host = _host.host();
+            const auto* hostGui = host ? static_cast<const clap_host_gui_t*>(host->get_extension(host, CLAP_EXT_GUI)) : nullptr;
+            return hostGui && hostGui->request_resize(host, width, height);
+        };
 
     return editor != nullptr;
 }
@@ -371,6 +377,7 @@ Editor_CLAP::Editor_CLAP(
     {
         pluginParameters_GMPI->setHost(static_cast<gmpi::api::IDrawingHost*>(&drawingframe));
     }
+    drawingframe.onInvalidateMeasure = [this] { clientWantsResize(); };
 #endif
 
 #if defined(__linux__)
@@ -399,6 +406,7 @@ void Editor_CLAP::getSize(uint32_t& width, uint32_t& height)
     
 #ifdef _WIN32
     // DPI of system. only a GUESS at this point of DPI we will be using. (until we know DAW window handle).
+    if (!hasParent)
     {
         HDC hdc = ::GetDC(NULL);
         Dpi = GetDeviceCaps(hdc, LOGPIXELSX) / 96.f;
@@ -461,18 +469,36 @@ void Editor_CLAP::getSize(uint32_t& width, uint32_t& height)
 #endif
 }
 
+#ifdef _WIN32
+// IDrawingHost::invalidateMeasure from the client: it wants another size, e.g. the user changed its UI scale.
+void Editor_CLAP::clientWantsResize()
+{
+    uint32_t w{}, h{};
+    getSize(w, h);
+    if (w == width && h == height)
+        return;
+
+    // Until the window is open the host has yet to ask what size it is to be.
+    if (isOpen && requestResize && requestResize(w, h))
+        setSize(w, h); // a host that agrees need not call set_size
+}
+#endif
+
 void Editor_CLAP::setSize(uint32_t pwidth, uint32_t pheight)
 {
     width = pwidth;
     height = pheight;
-#if defined(__linux__)
     sizeSetByHost = true;   // see the note on the flag (S43(ii))
-#endif
 
     gmpi::drawing::Rect r{ 0.f, 0.f, width / Dpi, height / Dpi };
 
     if (pluginGraphics_GMPI)
         pluginGraphics_GMPI->arrange(&r);
+
+#ifdef _WIN32
+    if (isOpen)
+        drawingframe.reSize(0, 0, static_cast<int>(width), static_cast<int>(height));
+#endif
 }
 
 void Editor_CLAP::open(void* parentWindow)
@@ -508,6 +534,11 @@ void Editor_CLAP::open(void* parentWindow)
 
     // now that we know which monitor we're on, update Dpi.
     Dpi = GetDpiForWindow((HWND)parentWindow) / 96.f;
+    hasParent = true;
+
+    // A host that accepts get_size()'s answer need not call set_size: measure again, at this window's DPI.
+    if (!sizeSetByHost)
+        getSize(width, height);
 
     if (pluginGraphics_GMPI)
     {
@@ -523,6 +554,7 @@ void Editor_CLAP::open(void* parentWindow)
     {
         pluginParameters_GMPI->initialize();
     }
+    isOpen = true;
 #endif
     
 #if defined(__linux__)

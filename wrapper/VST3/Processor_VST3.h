@@ -55,6 +55,7 @@ public:
 	Steinberg::tresult PLUGIN_API setBusArrangements(Steinberg::Vst::SpeakerArrangement* inputs, Steinberg::int32 numIns, Steinberg::Vst::SpeakerArrangement* outputs, Steinberg::int32 numOuts) override;
 
 	Steinberg::tresult PLUGIN_API setActive (Steinberg::TBool state) override;
+	Steinberg::tresult PLUGIN_API setProcessing (Steinberg::TBool state) override;
 	Steinberg::tresult PLUGIN_API process (Steinberg::Vst::ProcessData& data) override;
 
 	Steinberg::tresult PLUGIN_API setState (Steinberg::IBStream* state) override;
@@ -115,6 +116,7 @@ protected:
 	Processor_VST3::vstNoteInfo& allocateKey(const Steinberg::Vst::NoteOnEvent& note);
 
 	bool active_;
+	std::atomic<int32_t> clearTailsCount_ = {}; // any thread -> audio thread, as the Process/ClearTails host control
 
 	// Latency reporting. The host reads getLatencySamples after setActive(true), which rebuilds
 	// the plugin. A value the host has read is never notified, and a notified value is not
