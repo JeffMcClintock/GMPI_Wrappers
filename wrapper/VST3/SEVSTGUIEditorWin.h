@@ -38,10 +38,23 @@ public:
 };
 #endif
 
+// The drawing frame, passing on its client's wish for another size.
+struct EditorFrame : gmpi::hosting::DrawingFrame
+{
+	std::function<void()> onInvalidateMeasure;
+	void invalidateMeasure() override { if (onInvalidateMeasure) onInvalidateMeasure(); }
+};
+
 class SEVSTGUIEditorWin : public VST3EditorBase
 {
-	gmpi::hosting::DrawingFrame drawingframe;
+	EditorFrame drawingframe;
 	float Dpi{ 1.0f };
+	Steinberg::IPlugFrame* plugFrame{};
+	bool isOpen{};
+	int hostWidth{}, hostHeight{}; // the size the host last had from us
+
+	void clientWantsResize();
+	void tellHostSize();
 
 public:
     SEVSTGUIEditorWin(gmpi::hosting::pluginInfo const& info, gmpi::shared_ptr<gmpi::api::IEditor>& peditor, wrapper::Controller_VST3* controller, int width, int height);
@@ -62,7 +75,7 @@ public:
 	Steinberg::tresult PLUGIN_API onSize(Steinberg::ViewRect* newSize) SMTG_OVERRIDE;
 
 	Steinberg::tresult PLUGIN_API onFocus (Steinberg::TBool /*state*/) SMTG_OVERRIDE { return Steinberg::kResultFalse; }
-	Steinberg::tresult PLUGIN_API setFrame (Steinberg::IPlugFrame* frame) SMTG_OVERRIDE	{return Steinberg::kResultTrue;	}
+	Steinberg::tresult PLUGIN_API setFrame (Steinberg::IPlugFrame* frame) SMTG_OVERRIDE	{ plugFrame = frame; return Steinberg::kResultTrue;	}
 
 	Steinberg::tresult PLUGIN_API canResize() SMTG_OVERRIDE;
 	Steinberg::tresult PLUGIN_API checkSizeConstraint(Steinberg::ViewRect* /*rect*/) SMTG_OVERRIDE;

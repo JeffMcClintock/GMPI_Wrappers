@@ -25,6 +25,35 @@ SEVSTGUIEditorWin::SEVSTGUIEditorWin(gmpi::hosting::pluginInfo const& info, gmpi
     {
         measurePreferredSize(drawingClient.get(), Dpi, width, height);
     }
+
+    hostWidth = width;
+    hostHeight = height;
+    drawingframe.onInvalidateMeasure = [this] { clientWantsResize(); };
+}
+
+// IDrawingHost::invalidateMeasure from the client: it wants another size, e.g. the user changed its UI scale.
+void SEVSTGUIEditorWin::clientWantsResize()
+{
+    int w = width, h = height;
+    measurePreferredSize(pluginGraphics_GMPI.get(), Dpi, w, h);
+    if (w == width && h == height)
+        return;
+
+    width = w;
+    height = h;
+    tellHostSize();
+}
+
+void SEVSTGUIEditorWin::tellHostSize()
+{
+    if (!isOpen || !plugFrame || (width == hostWidth && height == hostHeight))
+        return;
+
+    hostWidth = width;
+    hostHeight = height;
+
+    Steinberg::ViewRect rect{ 0, 0, width, height };
+    plugFrame->resizeView(this, &rect); // the host answers with onSize
 }
 
 SEVSTGUIEditorWin::~SEVSTGUIEditorWin()
@@ -60,6 +89,9 @@ Steinberg::tresult PLUGIN_API SEVSTGUIEditorWin::attached (void* parent, Steinbe
 
     initPlugin();
 
+    isOpen = true;
+    tellHostSize(); // the client may have changed its mind while it was being attached
+
 	return Steinberg::kResultTrue;
 }
 
@@ -71,6 +103,7 @@ Steinberg::tresult PLUGIN_API SEVSTGUIEditorWin::removed ()
         controller->gmpiController.unRegisterGui(pluginParameters_GMPI.get());
     }
 
+    isOpen = false;
     drawingframe.close();
 
 	return Steinberg::kResultTrue;
