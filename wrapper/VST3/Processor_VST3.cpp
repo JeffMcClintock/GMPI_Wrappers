@@ -578,14 +578,16 @@ tresult PLUGIN_API Processor_VST3::process (ProcessData& data)
 
 				if (paramId < MidiControllersParameterId)
 				{
+					const auto param = gmpi::hosting::findNativeParam(plugin.nativeParams, paramId);
+
 					// Every point, so automation keeps its shape within the block.
-					for (int32 point = 0; point < valueChangeCount; ++point)
+					for (int32 point = 0; param && point < valueChangeCount; ++point)
 					{
 						if (queue->getPoint(point, sampleOffset, valueNormalized) != kResultTrue)
 							continue;
 
 						assert(sampleOffset >= 0 && sampleOffset < data.numSamples);
-						plugin.setParameterNormalizedFromDaw(info, sampleOffset, paramId, valueNormalized);
+						plugin.setParameterNormalizedFromDaw(info, sampleOffset, param->info->id, valueNormalized);
 					}
 				}
 				else if (plugin.MidiInputPinIdx > -1)

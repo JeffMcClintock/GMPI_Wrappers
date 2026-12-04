@@ -437,10 +437,11 @@ tresult Controller_VST3::setParamNormalized( ParamID tag, ParamValue value )
 		return kResultTrue;
 	}
 
-	if (tag >= static_cast<ParamID>(nativeParamCount()))
+	const auto native = nativeParam(tag);
+	if (!native)
 		return kInvalidArgument;
 
-	if (auto p = gmpiController.patchManager.setParameterNormalised(gmpiController.nativeParams[tag]->info->id, value); p) // todo avoid lookup when we already have pointer to parameter
+	if (auto p = gmpiController.patchManager.setParameterNormalised(native->info->id, value); p) // todo avoid lookup when we already have pointer to parameter
 	{
 		gmpiController.notifyGui(p);
 		gmpiController.notifyPluginController(p); // the plug-in's own controller follows the DAW too
@@ -538,7 +539,8 @@ bool displayToReal(const gmpi::hosting::paramInfo& info, const std::string& text
 Steinberg::tresult PLUGIN_API Controller_VST3::getParamValueByString(Steinberg::Vst::ParamID tag, Steinberg::Vst::TChar* string, Steinberg::Vst::ParamValue& valueNormalized)
 {
 	const auto cc = ccParamIndex(tag);
-	if (cc < 0 && (tag < 0 || tag >= static_cast<int>(gmpiController.nativeParams.size())))
+	const auto native = nativeParam(tag);
+	if (cc < 0 && !native)
 		return Steinberg::kInvalidArgument;
 
 	auto valueString = wrapper::JmUnicodeConversions::ToWstring(string);
@@ -552,7 +554,7 @@ Steinberg::tresult PLUGIN_API Controller_VST3::getParamValueByString(Steinberg::
 		return Steinberg::kResultOk;
 	}
 
-	const auto& p = *gmpiController.nativeParams[tag];
+	const auto& p = *native;
 	double typed{};
 	if (!displayToReal(*p.info, wrapper::JmUnicodeConversions::WStringToUtf8(valueString), typed))
 		return Steinberg::kResultFalse;
@@ -595,7 +597,7 @@ tresult Controller_VST3::getParameterInfo(int32 paramIndex, ParameterInfo& retur
 	_tstrncpy(returnInfo.shortTitle, (const TChar*)temp.c_str(), static_cast<Steinberg::uint32>(std::size(returnInfo.shortTitle)));
 	_tstrncpy(returnInfo.title     , (const TChar*)temp.c_str(), static_cast<Steinberg::uint32>(std::size(returnInfo.title)));
 
-	returnInfo.id = paramIndex;// p.getNativeTag();
+	returnInfo.id = p.info->dawTag;
 	returnInfo.unitId = kRootUnitId;
 	returnInfo.stepCount = 0;
 	returnInfo.units[0] = 0;
@@ -624,10 +626,11 @@ tresult PLUGIN_API Controller_VST3::getParamStringByValue(ParamID tag, ParamValu
 		return kResultOk;
 	}
 
-	if (tag < 0 || tag >= static_cast<int>(gmpiController.nativeParams.size()))
+	const auto native = nativeParam(tag);
+	if (!native)
 		return kInvalidArgument;
 
-	const auto& p = *gmpiController.nativeParams[tag];
+	const auto& p = *native;
 	const auto s = JmUnicodeConversions::ToUtf16(realToDisplay(*p.info, p.normalized2Real(valueNormalized)));
 	strncpy16(string, (const TChar*)s.c_str(), 128);
 	return kResultOk;

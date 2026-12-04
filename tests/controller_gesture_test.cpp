@@ -156,6 +156,34 @@ int main()
 	holder.setPresetXmlFromDaw(saved);
 	check(log.empty(), "restoring a preset notifies nothing", log);
 
+	// DAW tags: a parameter's position among the DAW-visible ones, or with dawTags="id" its id.
+	{
+		const auto tagged = [](const char* pluginAttribute)
+		{
+			const std::string tagsXml = std::string("<Plugin id=\"T\" ") + pluginAttribute + R"XML(><Parameters>
+				<Parameter id="5" name="A" datatype="float"/>
+				<Parameter id="6" name="Hidden" datatype="float" private="true"/>
+				<Parameter id="9" name="B" datatype="float"/>
+			</Parameters></Plugin>)XML";
+
+			std::vector<gmpi::hosting::pluginInfo> p;
+			readpluginXml(tagsXml.c_str(), p);
+			gmpi::hosting::gmpi_controller_holder h;
+			h.init(p[0]);
+
+			std::string r;
+			for (int tag = 0; tag < 10; ++tag)
+			{
+				if (const auto param = gmpi::hosting::findNativeParam(h.nativeParams, tag); param)
+					r += std::to_string(tag) + "=" + param->info->name + ";";
+			}
+			return r;
+		};
+
+		check(tagged("") == "0=A;1=B;", "DAW tags default to the position among DAW-visible parameters", tagged(""));
+		check(tagged("dawTags=\"id\"") == "5=A;9=B;", "dawTags=\"id\" makes each DAW tag the parameter id", tagged("dawTags=\"id\""));
+	}
+
 	std::printf("%s (%d failure%s)\n", failures ? "FAILED" : "ALL PASS", failures, failures == 1 ? "" : "s");
 	return failures ? 1 : 0;
 }

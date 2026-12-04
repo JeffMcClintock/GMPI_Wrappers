@@ -54,6 +54,8 @@ class Controller_VST3 :
 	int supportedChannels = 0; // 16 when the plugin has a MIDI input
 	std::vector<Steinberg::Vst::ParamValue> ccValues; // normalized, indexed by channel * numMidiControllers + controller
 	int nativeParamCount() const { return static_cast<int>(gmpiController.nativeParams.size()); }
+	// The parameter behind a host ParamID, or null.
+	gmpi::hosting::GmpiParameter* nativeParam(Steinberg::Vst::ParamID tag) const { return gmpi::hosting::findNativeParam(gmpiController.nativeParams, static_cast<int32_t>(tag)); }
 	int ccParamIndex(Steinberg::Vst::ParamID tag) const; // -1 when 'tag' is not a CC parameter
 
 	// True while the host saves or restores state: anything the plugin writes then is part of that transfer, not an edit, so it must not dirty the project.
@@ -248,36 +250,24 @@ public:
 		if (ccParamIndex(tag) >= 0)
 			return valueNormalized;
 
-		if (tag < 0 || tag >= static_cast<int>(gmpiController.nativeParams.size()))
-			return 0.0;
-
-		const auto& p = *gmpiController.nativeParams[tag];
-
-		return p.normalized2Real(valueNormalized);
+		const auto p = nativeParam(tag);
+		return p ? p->normalized2Real(valueNormalized) : 0.0;
 	}
 	Steinberg::Vst::ParamValue PLUGIN_API plainParamToNormalized(Steinberg::Vst::ParamID tag, Steinberg::Vst::ParamValue plainValue) override
 	{
 		if (ccParamIndex(tag) >= 0)
 			return plainValue;
 
-		if (tag < 0 || tag >= static_cast<int>(gmpiController.nativeParams.size()))
-			return 0.0;
-
-		const auto& p = *gmpiController.nativeParams[tag];
-
-		return p.real2Normalized(plainValue);
+		const auto p = nativeParam(tag);
+		return p ? p->real2Normalized(plainValue) : 0.0;
 	}
 	Steinberg::Vst::ParamValue PLUGIN_API getParamNormalized(Steinberg::Vst::ParamID tag) override
 	{
 		if (const auto i = ccParamIndex(tag); i >= 0)
 			return ccValues[i];
 
-		if (tag < 0 || tag >= static_cast<int>(gmpiController.nativeParams.size()))
-			return 0.0; // a ParamValue, not a tresult
-
-		const auto& p = *gmpiController.nativeParams[tag];
-
-		return p.normalisedValue();
+		const auto p = nativeParam(tag);
+		return p ? p->normalisedValue() : 0.0; // a ParamValue, not a tresult
 	}
 
 	// units selection --------------------

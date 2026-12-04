@@ -140,11 +140,7 @@ Processor_CLAP::~Processor_CLAP()
  */
 bool Processor_CLAP::isValidParamId(clap_id paramId) const noexcept
 {
-    for(const auto param : plugin.nativeParams)
-        if(param->info->dawTag == paramId)
-			return true;
-
-	return false;
+    return gmpi::hosting::findNativeParam(plugin.nativeParams, static_cast<int32_t>(paramId)) != nullptr;
 }
 
 bool Processor_CLAP::paramsInfo(uint32_t paramIndex, clap_param_info *clap_info) const noexcept
@@ -186,12 +182,9 @@ bool Processor_CLAP::paramsInfo(uint32_t paramIndex, clap_param_info *clap_info)
 
 bool Processor_CLAP::paramsValue(clap_id paramId, double* value) noexcept
 {
-    assert(paramId >= 0 && paramId < plugin.nativeParams.size());
-
-    if (paramId < 0 || paramId >= plugin.nativeParams.size())
+    const auto p = gmpi::hosting::findNativeParam(plugin.nativeParams, static_cast<int32_t>(paramId));
+    if (!p)
         return false;
-
-    auto p = plugin.nativeParams[paramId];
 
     *value = p->valueReal();
 
@@ -201,12 +194,11 @@ bool Processor_CLAP::paramsValue(clap_id paramId, double* value) noexcept
 bool Processor_CLAP::paramsValueToText(clap_id paramId, double value, char *display,
                                     uint32_t size) noexcept
 {
-    assert(paramId >= 0 && paramId < plugin.nativeParams.size());
-
-    if (paramId < 0 || paramId >= plugin.nativeParams.size())
+    const auto native = gmpi::hosting::findNativeParam(plugin.nativeParams, static_cast<int32_t>(paramId));
+    if (!native)
         return false;
 
-    const auto& param = *plugin.nativeParams[paramId];
+    const auto& param = *native;
 
     std::string valueString;
 
@@ -299,12 +291,11 @@ bool Processor_CLAP::paramsValueToText(clap_id paramId, double value, char *disp
 
 bool Processor_CLAP::paramsTextToValue(clap_id paramId, const char *display, double *value) noexcept
 {
-    assert(paramId >= 0 && paramId < plugin.nativeParams.size());
-
-    if (paramId < 0 || paramId >= plugin.nativeParams.size())
+    const auto native = gmpi::hosting::findNativeParam(plugin.nativeParams, static_cast<int32_t>(paramId));
+    if (!native)
         return false;
 
-    const auto& param = *plugin.nativeParams[paramId];
+    const auto& param = *native;
 
     *value = std::clamp(std::atof(display), param.info->minimum, param.info->maximum);
 
@@ -916,10 +907,9 @@ void Processor_CLAP::handleEventsFromUIQueue(const clap_output_events_t *ov)
 // A host parameter change (a plain value, under its dawTag) into the store, the DSP's next block and the editor.
 void Processor_CLAP::applyParamValue(const clap_event_param_value* v, uint32_t time)
 {
-    if (v->param_id >= plugin.nativeParams.size())
+    const auto* p = gmpi::hosting::findNativeParam(plugin.nativeParams, static_cast<int32_t>(v->param_id));
+    if (!p)
         return;
-
-    const auto* p = plugin.nativeParams[v->param_id];
     // info, not plugin.info: that is only set once start_processor runs, and flush can arrive before the first activation.
     plugin.setParameterNormalizedFromDaw(info, time, p->info->id, p->real2Normalized(v->value), true /* send to editor */);
 }
