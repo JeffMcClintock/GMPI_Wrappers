@@ -13,6 +13,7 @@
  *   --save-state <file>   write the raw stream component->getState produced, after the audio.
  *   --set-params          on the first block, move every automatable parameter the host
  *                         would list to a fixed value that depends only on its ID.
+ *   --sample-rate <hz>    the rate to run at (default 44100).
  *   --blocks <N>          blocks of audio to run (default 64, 512 samples at 44100 Hz;
  *                         0 skips activation). A note is held from block 2 to N/2 when
  *                         the plug-in has an event input; audio inputs get a 220 Hz sine.
@@ -462,6 +463,7 @@ int main(int argc, char** argv)
     bool setParams = false, allParams = false;
     int blocks = 64;
     int settleMs = 200;
+    double sampleRate = 44100.0;
 
     for (int i = 1; i < argc; ++i)
     {
@@ -470,6 +472,7 @@ int main(int argc, char** argv)
         else if (!strcmp(argv[i], "--render") && i + 1 < argc) renderPath = argv[++i];
         else if (!strcmp(argv[i], "--blocks") && i + 1 < argc) blocks = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--settle-ms") && i + 1 < argc) settleMs = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--sample-rate") && i + 1 < argc) sampleRate = atof(argv[++i]);
         else if (!strcmp(argv[i], "--set-params")) setParams = true;
         else if (!strcmp(argv[i], "--all-params")) allParams = true;
         else if (argv[i][0] == '-') { fprintf(stderr, "unknown option %s\n", argv[i]); return 2; }
@@ -477,7 +480,7 @@ int main(int argc, char** argv)
     }
     if (!bundle)
     {
-        fprintf(stderr, "usage: vst3_describe_probe <bundle.vst3|module> [--load-state f] [--save-state f] [--set-params] [--blocks N] [--render f.f32] [--settle-ms n] [--all-params]\n"
+        fprintf(stderr, "usage: vst3_describe_probe <bundle.vst3|module> [--load-state f] [--save-state f] [--set-params] [--sample-rate hz] [--blocks N] [--render f.f32] [--settle-ms n] [--all-params]\n"
                         "       vst3_describe_probe --null a.f32 b.f32\n");
         return 2;
     }
@@ -722,7 +725,6 @@ int main(int argc, char** argv)
 
     /* ---- audio ---------------------------------------------------------------- */
     const int32 blockSize = 512;
-    const double sampleRate = 44100.0;
     if (blocks > 0)
     {
         struct BusSet
