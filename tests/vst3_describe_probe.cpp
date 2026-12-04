@@ -11,11 +11,18 @@
  *   --load-state <file>   feed this raw state stream to component->setState and
  *                         controller->setComponentState before anything is described.
  *   --save-state <file>   write the raw stream component->getState produced, after the audio.
- *   --set-params          on the first block, move every automatable parameter the host
- *                         would list to a fixed value that depends only on its ID.
+ *   --set-params[=N]      on the first block (or block N), move every automatable parameter the
+ *                         host would list to a fixed value that depends only on its ID.
  *   --param <id>=<value>  on the second block, move this one parameter to this normalized value
  *                         (a MIDI controller's parameter too). May be given more than once.
  *   --sample-rate <hz>    the rate to run at (default 44100).
+ *   --note-on <N>         the block the test note starts in (default 2). It ends half way through the run.
+ *   --reactivate <N>[=hz] before block N, deactivate and activate again (at a new rate if given),
+ *                         as a host does when its audio settings change.
+ *   --pause <N>=<ms>      before block N, pump messages this long with no audio running, so the
+ *                         controller's timers can act.
+ *   --editor              (Windows) open the editor in a window that is never shown, and report its
+ *                         size at each stage and what it asks of the host.
  *   --blocks <N>          blocks of audio to run (default 64, 512 samples at 44100 Hz;
  *                         0 skips activation). A note is held from block 2 to N/2 when
  *                         the plug-in has an event input; audio inputs get a 220 Hz sine.
@@ -59,6 +66,7 @@
 #include "pluginterfaces/base/funknown.h"
 #include "pluginterfaces/base/ipluginbase.h"
 #include "pluginterfaces/base/ibstream.h"
+#include "pluginterfaces/gui/iplugview.h"
 #include "pluginterfaces/vst/ivstaudioprocessor.h"
 #include "pluginterfaces/vst/ivstcomponent.h"
 #include "pluginterfaces/vst/ivsteditcontroller.h"
@@ -355,6 +363,7 @@ class ComponentHandler : public IComponentHandler
 {
 public:
     int edits = 0, restarts = 0;
+    std::vector<std::pair<ParamID, ParamValue>> pending; // edits the plug-in made itself, on their way to the processor
     int32 restartFlags = 0;
     tresult PLUGIN_API queryInterface(const TUID _iid, void** obj) SMTG_OVERRIDE
     {
@@ -364,10 +373,55 @@ public:
     }
     PROBE_REFCOUNT
     tresult PLUGIN_API beginEdit(ParamID) SMTG_OVERRIDE { return kResultOk; }
-    tresult PLUGIN_API performEdit(ParamID, ParamValue) SMTG_OVERRIDE { ++edits; return kResultOk; }
+    tresult PLUGIN_API performEdit(ParamID id, ParamValue v) SMTG_OVERRIDE
+    {
+        ++edits;
+        pending.emplace_back(id, v);
+        printf("EDIT     id %u = %.6f\n", (unsigned)id, v);
+        return kResultOk;
+    }
     tresult PLUGIN_API endEdit(ParamID) SMTG_OVERRIDE { return kResultOk; }
     tresult PLUGIN_API restartComponent(int32 flags) SMTG_OVERRIDE { ++restarts; restartFlags |= flags; return kResultOk; }
 };
+
+class PlugFrame : public IPlugFrame
+{
+public:
+#if defined(_WIN32)
+    HWND parent = nullptr;
+#endif
+    tresult PLUGIN_API queryInterface(const TUID _iid, void** obj) SMTG_OVERRIDE
+    {
+        if (iidIs(_iid, IPlugFrame_iid) || iidIs(_iid, FUnknown_iid)) { *obj = static_cast<IPlugFrame*>(this); return kResultOk; }
+        *obj = nullptr;
+        return kNoInterface;
+    }
+    PROBE_REFCOUNT
+    tresult PLUGIN_API resizeView(IPlugView* view, ViewRect* r) SMTG_OVERRIDE
+    {
+        printf("EDITOR   asked the host for %d x %d\n", (int)(r->right - r->left), (int)(r->bottom - r->top));
+#if defined(_WIN32)
+        if (parent) SetWindowPos(parent, nullptr, 0, 0, r->right - r->left, r->bottom - r->top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+#endif
+        return view->onSize(r); // as a host does once it has resized its window
+    }
+};
+
+static void printEditorSize(IPlugView* view, const char* when, const PlugFrame& frame)
+{
+    ViewRect r{};
+    const tresult rc = view->getSize(&r);
+    printf("EDITOR   size %s = %d x %d%s", when, (int)(r.right - r.left), (int)(r.bottom - r.top), rc == kResultOk ? "" : " (getSize failed)");
+#if defined(_WIN32)
+    if (HWND child = frame.parent ? GetWindow(frame.parent, GW_CHILD) : nullptr)
+    {
+        RECT c{};
+        GetClientRect(child, &c);
+        printf(", its window = %d x %d", (int)c.right, (int)c.bottom);
+    }
+#endif
+    printf("\n");
+}
 
 /* ---- descriptions ---------------------------------------------------------- */
 
@@ -467,6 +521,12 @@ int main(int argc, char** argv)
     int settleMs = 200;
     double sampleRate = 44100.0;
     std::vector<std::pair<ParamID, ParamValue>> paramMoves;
+    int reactivateBlock = -1;
+    int noteOnBlock = 2;
+    double reactivateRate = 0.0;
+    int pauseBlock = -1, pauseMs = 0;
+    bool openEditor = false;
+    int setParamsBlock = 0;
 
     for (int i = 1; i < argc; ++i)
     {
@@ -483,14 +543,32 @@ int main(int argc, char** argv)
             if (!eq) { fprintf(stderr, "--param wants id=value\n"); return 2; }
             paramMoves.push_back({ (ParamID)strtoul(arg, nullptr, 10), atof(eq + 1) });
         }
-        else if (!strcmp(argv[i], "--set-params")) setParams = true;
+        else if (!strcmp(argv[i], "--note-on") && i + 1 < argc) noteOnBlock = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--reactivate") && i + 1 < argc)
+        {
+            const char* arg = argv[++i];
+            reactivateBlock = atoi(arg);
+            if (const char* eq = strchr(arg, '=')) reactivateRate = atof(eq + 1);
+        }
+        else if (!strcmp(argv[i], "--pause") && i + 1 < argc)
+        {
+            const char* arg = argv[++i];
+            pauseBlock = atoi(arg);
+            if (const char* eq = strchr(arg, '=')) pauseMs = atoi(eq + 1);
+        }
+        else if (!strncmp(argv[i], "--set-params", 12) && (argv[i][12] == 0 || argv[i][12] == '='))
+        {
+            setParams = true;
+            if (argv[i][12] == '=') setParamsBlock = atoi(argv[i] + 13);
+        }
         else if (!strcmp(argv[i], "--all-params")) allParams = true;
+        else if (!strcmp(argv[i], "--editor")) openEditor = true;
         else if (argv[i][0] == '-') { fprintf(stderr, "unknown option %s\n", argv[i]); return 2; }
         else bundle = argv[i];
     }
     if (!bundle)
     {
-        fprintf(stderr, "usage: vst3_describe_probe <bundle.vst3|module> [--load-state f] [--save-state f] [--set-params] [--param id=v] [--sample-rate hz] [--blocks N] [--render f.f32] [--settle-ms n] [--all-params]\n"
+        fprintf(stderr, "usage: vst3_describe_probe <bundle.vst3|module> [--load-state f] [--save-state f] [--set-params[=N]] [--param id=v] [--sample-rate hz] [--note-on N] [--reactivate N[=hz]] [--pause N=ms] [--editor] [--blocks N] [--render f.f32] [--settle-ms n] [--all-params]\n"
                         "       vst3_describe_probe --null a.f32 b.f32\n");
         return 2;
     }
@@ -733,6 +811,29 @@ int main(int argc, char** argv)
         }
     }
 
+    /* ---- editor --------------------------------------------------------------- */
+    PlugFrame plugFrame;
+    IPlugView* view = nullptr;
+#if defined(_WIN32)
+    HWND editorParent = nullptr;
+    if (openEditor) OleInitialize(nullptr); // as a host's UI thread has
+    if (openEditor && controller && need("createView(editor)", (view = controller->createView("editor")) != nullptr))
+    {
+        view->setFrame(&plugFrame);
+        printf("EDITOR   canResize = %s\n", view->canResize() == kResultTrue ? "yes" : "no");
+        printEditorSize(view, "before attach", plugFrame);
+        ViewRect r{};
+        view->getSize(&r);
+        editorParent = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, r.right - r.left, r.bottom - r.top, nullptr, nullptr, nullptr, nullptr);
+        plugFrame.parent = editorParent;
+        if (need("the editor attaches", editorParent && view->attached(editorParent, kPlatformTypeHWND) == kResultOk))
+        {
+            pumpMessages(settleMs);
+            printEditorSize(view, "attached", plugFrame);
+        }
+    }
+#endif
+
     /* ---- audio ---------------------------------------------------------------- */
     const int32 blockSize = 512;
     if (blocks > 0)
@@ -787,14 +888,29 @@ int main(int argc, char** argv)
         std::vector<float> render;
         double peak = 0.0, sumSquares = 0.0;
         int processFailures = 0, eventsOut = 0;
-        const int noteOnBlock = 2, noteOffBlock = blocks / 2;
+        const int noteOffBlock = blocks / 2;
         double phase = 0.0;
         for (int b = 0; b < blocks; ++b)
         {
-            pumpMessages(0);
+            pumpMessages(b == pauseBlock ? pauseMs : 0);
+
+            if (b == reactivateBlock)
+            {
+                pumpMessages(settleMs); // let what the processor reported reach the controller first
+                processor->setProcessing(false);
+                component->setActive(false);
+                if (reactivateRate > 0.0) sampleRate = reactivateRate;
+                setup.sampleRate = sampleRate;
+                need("setupProcessing again", processor->setupProcessing(setup) == kResultOk);
+                need("setActive(true) again", component->setActive(true) == kResultOk);
+                processor->setProcessing(true);
+            }
 
             ParameterChanges changes;
-            if (setParams && b == 0)
+            for (const auto& [id, v] : handler.pending) changes.add(id, v); // as a host passes on performEdit
+            handler.pending.clear();
+
+            if (setParams && b == setParamsBlock)
                 for (auto& [id, p] : params)
                     if ((p.info.flags & ParameterInfo::kCanAutomate) && !(p.info.flags & ParameterInfo::kIsReadOnly) && !midiParams.count(id))
                     {
@@ -920,6 +1036,16 @@ int main(int argc, char** argv)
     printf("HOST     performEdit = %d restartComponent = %d flags = 0x%x\n", handler.edits, handler.restarts, (unsigned)handler.restartFlags);
 
     /* ---- teardown --------------------------------------------------------------- */
+    if (view)
+    {
+        printEditorSize(view, "at the end", plugFrame);
+        view->removed();
+        view->setFrame(nullptr);
+        view->release();
+#if defined(_WIN32)
+        if (editorParent) DestroyWindow(editorParent);
+#endif
+    }
     if (cpComponent && cpController) { cpComponent->disconnect(cpController); cpController->disconnect(cpComponent); }
     if (cpComponent) cpComponent->release();
     if (cpController) cpController->release();
