@@ -257,6 +257,15 @@ tresult PLUGIN_API Controller_VST3::initialize (FUnknown* context)
 		ccValues.assign(supportedChannels * numMidiControllers, 0.0);
 		for (int chan = 0; chan < supportedChannels; ++chan)
 			ccValues[chan * numMidiControllers + kPitchBend] = 0.5; // centred
+
+		const bool allChannels = gmpiController.info && gmpiController.info->midiCcAllChannels;
+		ccOffered.clear();
+		for (int i = 0; i < static_cast<int>(ccValues.size()); ++i)
+		{
+			const int cc = i % numMidiControllers;
+			if (i < numMidiControllers || allChannels || cc == kAfterTouch || cc == kPitchBend || cc == kCtrlFilterResonance)
+				ccOffered.push_back(i);
+		}
 	}
 
 	isInitialised = true;
@@ -329,13 +338,13 @@ tresult PLUGIN_API Controller_VST3::getMidiControllerAssignment (int32 busIndex,
 		return kResultFalse;
 
 	tag = MidiControllersParameterId + channel * numMidiControllers + midiControllerNumber;
-	return kResultTrue;
+	return ccParamIndex(tag) >= 0 ? kResultTrue : kResultFalse;
 }
 
 int Controller_VST3::ccParamIndex(ParamID tag) const
 {
 	const auto i = static_cast<int64_t>(tag) - MidiControllersParameterId;
-	return i >= 0 && i < static_cast<int64_t>(ccValues.size()) ? static_cast<int>(i) : -1;
+	return i >= 0 && i < static_cast<int64_t>(ccValues.size()) && std::binary_search(ccOffered.begin(), ccOffered.end(), static_cast<int>(i)) ? static_cast<int>(i) : -1;
 }
 
 IPlugView* PLUGIN_API Controller_VST3::createView (FIDString name)
@@ -570,8 +579,9 @@ Steinberg::tresult PLUGIN_API Controller_VST3::getParamValueByString(Steinberg::
 
 tresult Controller_VST3::getParameterInfo(int32 paramIndex, ParameterInfo& returnInfo)
 {
-	if (const auto i = paramIndex - nativeParamCount(); i >= 0 && i < static_cast<int>(ccValues.size()))
+	if (const auto offered = paramIndex - nativeParamCount(); offered >= 0 && offered < static_cast<int>(ccOffered.size()))
 	{
+		const int i = ccOffered[offered];
 		const int channel = i / numMidiControllers;
 		const int controller = i % numMidiControllers;
 

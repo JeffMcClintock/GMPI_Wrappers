@@ -53,6 +53,7 @@ class Controller_VST3 :
 	// MIDI CC, channel pressure and pitch bend arrive as hidden parameters the host maps MIDI onto (IMidiMapping); Processor_VST3 turns them back into MIDI.
 	int supportedChannels = 0; // 16 when the plugin has a MIDI input
 	std::vector<Steinberg::Vst::ParamValue> ccValues; // normalized, indexed by channel * numMidiControllers + controller
+	std::vector<int> ccOffered; // the ccValues indexes the host sees, as se_vst3 offers them: channel 1, plus pressure, bend and CC74 (MPE) on the rest
 	int nativeParamCount() const { return static_cast<int>(gmpiController.nativeParams.size()); }
 	// The parameter behind a host ParamID, or null.
 	gmpi::hosting::GmpiParameter* nativeParam(Steinberg::Vst::ParamID tag) const { return gmpi::hosting::findNativeParam(gmpiController.nativeParams, static_cast<int32_t>(tag)); }
@@ -240,7 +241,7 @@ public:
 	// Parameter overrides.
 	Steinberg::int32 PLUGIN_API getParameterCount() override
 	{
-		return static_cast<Steinberg::int32>(nativeParamCount() + ccValues.size());
+		return static_cast<Steinberg::int32>(nativeParamCount() + ccOffered.size());
 	}
 	Steinberg::tresult PLUGIN_API getParameterInfo(Steinberg::int32 paramIndex, Steinberg::Vst::ParameterInfo& info) override;
 	Steinberg::tresult PLUGIN_API getParamStringByValue(Steinberg::Vst::ParamID tag, Steinberg::Vst::ParamValue valueNormalized, Steinberg::Vst::String128 string) override;
