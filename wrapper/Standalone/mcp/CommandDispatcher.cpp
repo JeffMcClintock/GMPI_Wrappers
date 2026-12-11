@@ -74,7 +74,7 @@ std::string parameterJson(gmpi::hosting::GmpiParameter& param)
            // undoing an experiment - needs a known-good value to return to,
            // and the current one may be the degenerate result of the last
            // thing that ran.
-           .num("default", atof(param.info->default_value_s.c_str()));
+           .num("default", gmpi::parseDouble(param.info->default_value_s.c_str()));
     }
     else
     {

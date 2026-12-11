@@ -169,7 +169,7 @@ bool Processor_CLAP::paramsInfo(uint32_t paramIndex, clap_param_info *clap_info)
     clap_info->id            = param_info.dawTag;
     clap_info->min_value     = param_info.minimum;
     clap_info->max_value     = param_info.maximum;
-    clap_info->default_value = atof(param_info.default_value_s.c_str());
+    clap_info->default_value = gmpi::parseDouble(param_info.default_value_s.c_str());
 
     if (param_info.is_bypass)
         clap_info->flags |= CLAP_PARAM_IS_BYPASS;

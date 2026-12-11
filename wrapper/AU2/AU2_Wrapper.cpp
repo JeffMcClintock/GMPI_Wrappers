@@ -1665,7 +1665,7 @@ OSStatus AU2_Wrapper::GetParameterInfo(
 		outParameterInfo.unit = kAudioUnitParameterUnit_Generic;
 	}
 
-    outParameterInfo.defaultValue = atof(p.info->default_value_s.c_str());// p.info->default_value;
+    outParameterInfo.defaultValue = gmpi::parseDouble(p.info->default_value_s.c_str());// p.info->default_value;
 
 	outParameterInfo.clumpID = 0;
 
