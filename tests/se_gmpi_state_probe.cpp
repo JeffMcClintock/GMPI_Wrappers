@@ -32,6 +32,13 @@
  *                            must travel engine -> controller -> saved blob. With the fixture's
  *                            pitch learned to that CC, MEASURED audio Hz shows the engine
  *                            moved and the blob's pitch shows the controller heard about it.
+ *   --note <n>               hold MIDI note n (channel 1) from block --note-block (default 0)
+ *                            to the end of the run, as a VST3 note-on event: an instrument is
+ *                            silent without one. A note that starts after --cc-block shows
+ *                            whether a parameter change reaches a voice that was not playing.
+ *   --param <id> <value>     on block --cc-block, set the DAW parameter with VST3 id <id> to
+ *                            normalized <value>, as a host's automation would. MEASURED audio
+ *                            Hz then shows whether the change reached the engine.
  *   --editor                 (Linux) open the plug-in's editor in an X11 window on $DISPLAY
  *                            (an Xvfb will do), with this probe as its IPlugFrame and
  *                            IRunLoop, and pump it between blocks. MEASURED: whether the
@@ -291,6 +298,29 @@ public:
     IParamValueQueue* PLUGIN_API addParameterData(const ParamID&, int32&) SMTG_OVERRIDE { return nullptr; }
 };
 
+/* ---- one note-on in one block: the host's IEventList ---------------------- */
+
+class EventList : public IEventList
+{
+public:
+    std::vector<Event> events;
+    tresult PLUGIN_API queryInterface(const TUID _iid, void** obj) SMTG_OVERRIDE
+    {
+        if (iidIs(_iid, IEventList_iid) || iidIs(_iid, FUnknown_iid)) { *obj = static_cast<IEventList*>(this); return kResultOk; }
+        *obj = nullptr;
+        return kNoInterface;
+    }
+    PROBE_REFCOUNT
+    int32 PLUGIN_API getEventCount() SMTG_OVERRIDE { return static_cast<int32>(events.size()); }
+    tresult PLUGIN_API getEvent(int32 index, Event& e) SMTG_OVERRIDE
+    {
+        if (index < 0 || (size_t)index >= events.size()) return kResultFalse;
+        e = events[(size_t)index];
+        return kResultOk;
+    }
+    tresult PLUGIN_API addEvent(Event& e) SMTG_OVERRIDE { events.push_back(e); return kResultOk; }
+};
+
 class ComponentHandler : public IComponentHandler
 {
 public:
@@ -383,6 +413,10 @@ int main(int argc, char** argv)
     int ccNumber = -1;      /* --cc */
     double ccValue = 0.0;
     int ccBlock = 4;        /* --cc-block */
+    int note = -1;          /* --note */
+    int noteBlock = 0;      /* --note-block */
+    long paramId = -1;      /* --param */
+    double paramValue = 0.0;
     bool wantEditor = false; /* --editor */
     int drag[4] = {0, 0, 0, 0}; bool wantDrag = false; int dragBlock = 16; /* --drag, --drag-block */
     int blockMs = -1;       /* --block-ms */
@@ -397,6 +431,9 @@ int main(int argc, char** argv)
         else if (!strcmp(argv[i], "--no-controller")) wantController = false;
         else if (!strcmp(argv[i], "--cc") && i + 2 < argc) { ccNumber = atoi(argv[++i]); ccValue = atof(argv[++i]); }
         else if (!strcmp(argv[i], "--cc-block") && i + 1 < argc) ccBlock = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--note") && i + 1 < argc) note = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--note-block") && i + 1 < argc) noteBlock = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--param") && i + 2 < argc) { paramId = atol(argv[++i]); paramValue = atof(argv[++i]); }
         else if (!strcmp(argv[i], "--editor")) wantEditor = true;
         else if (!strcmp(argv[i], "--drag") && i + 4 < argc) { for (int k = 0; k < 4; ++k) drag[k] = atoi(argv[++i]); wantDrag = true; }
         else if (!strcmp(argv[i], "--drag-block") && i + 1 < argc) dragBlock = atoi(argv[++i]);
@@ -605,6 +642,7 @@ int main(int argc, char** argv)
     {
         const int32 outBuses = component->getBusCount(kAudio, kOutput);
         for (int32 i = 0; i < outBuses; ++i) component->activateBus(kAudio, kOutput, i, true);
+        if (note >= 0 && component->getBusCount(kEvent, kInput) > 0) component->activateBus(kEvent, kInput, 0, true);
         ProcessSetup setup{};
         setup.processMode = kRealtime;
         setup.symbolicSampleSize = kSample32;
@@ -631,6 +669,10 @@ int main(int argc, char** argv)
         const ParamID ccParamId = static_cast<ParamID>(10000 + ccNumber); /* MidiControllersParameterId + channel 0 * 130 + cc */
         if (ccNumber >= 0)
             printf("      --cc: MIDI controller %d = %.3f on block %d (as VST3 parameter %u)\n", ccNumber, ccValue, ccBlock, (unsigned)ccParamId);
+        if (note >= 0)
+            printf("      --note: MIDI note %d held from block %d\n", note, noteBlock);
+        if (paramId >= 0)
+            printf("      --param: VST3 parameter %ld = %.3f on block %d\n", paramId, paramValue, ccBlock);
         int editsForwarded = 0;
         for (int b = 0; b < blocks; ++b)
         {
@@ -659,6 +701,18 @@ int main(int argc, char** argv)
             for (auto& e : handler.pending) { changes.add(e.first, e.second); ++editsForwarded; }
             handler.pending.clear();
             if (ccNumber >= 0 && b == ccBlock) changes.add(ccParamId, ccValue);
+            if (paramId >= 0 && b == ccBlock) changes.add(static_cast<ParamID>(paramId), paramValue);
+
+            EventList noteEvents;
+            if (note >= 0 && b == noteBlock)
+            {
+                Event e{};
+                e.type = Event::kNoteOnEvent;
+                e.noteOn.pitch = static_cast<int16>(note);
+                e.noteOn.velocity = 0.8f;
+                e.noteOn.noteId = -1;
+                noteEvents.events.push_back(e);
+            }
 
             ProcessData data{};
             data.processMode = kRealtime;
@@ -667,6 +721,7 @@ int main(int argc, char** argv)
             data.numOutputs = outBuses;
             data.outputs = outBuses > 0 ? buses.data() : nullptr;
             data.inputParameterChanges = changes.queues.empty() ? nullptr : static_cast<IParameterChanges*>(&changes);
+            data.inputEvents = noteEvents.events.empty() ? nullptr : static_cast<IEventList*>(&noteEvents);
             if (processor->process(data) != kResultOk) ++processFailures;
             if (outBuses > 0)
             {
