@@ -23,6 +23,9 @@ ClapFactory::ClapFactory()
 	static const char* instrument_features[] = { CLAP_PLUGIN_FEATURE_INSTRUMENT, CLAP_PLUGIN_FEATURE_SYNTHESIZER, nullptr };
 	static const char* effect_features[] = { CLAP_PLUGIN_FEATURE_AUDIO_EFFECT, nullptr };
 
+	// A host refuses a descriptor whose CLAP version it does not support, and 0.0.0 is none.
+	clap_desciptor.clap_version = CLAP_VERSION;
+
 #ifdef GMPI_HOSTING_PLUGININFO_HAS_CLAP_FIELDS
 	// The CLAP id is what saved projects refer to, so prefer the stable explicit one.
 	clap_desciptor.id          = plugin->clapId.empty() ? plugin->id.c_str() : plugin->clapId.c_str();
